@@ -505,6 +505,17 @@ if [ -n "$EXISTING_PR" ] && [ "$MERGE_STRATEGY" = "direct" ]; then
   echo "metadata.existing_pr requires pull-request handoff; using merge_strategy=mr."
   MERGE_STRATEGY="mr"
 fi
+# A protected target refuses the direct push every time (GH006), so hand off as a pull request instead (gcf-fz5f).
+# Classic protection shows in .protected, rulesets only in rules/branches. If neither can be read, stay direct.
+if [ "$MERGE_STRATEGY" = "direct" ] && [ -n "$ORIGIN_REPO" ] && command -v gh >/dev/null 2>&1; then
+  PROTECTED=$(gh api "repos/$ORIGIN_REPO/branches/$TARGET" --jq .protected 2>/dev/null) || PROTECTED=""
+  RULES=$(gh api "repos/$ORIGIN_REPO/rules/branches/$TARGET" \\
+    --jq '[.[] | select(.type == "pull_request" or .type == "required_status_checks")] | length' 2>/dev/null) || RULES=0
+  if [ "$PROTECTED" = "true" ] || [ "${RULES:-0}" -gt 0 ]; then
+    echo "$TARGET on $ORIGIN_REPO is protected; using merge_strategy=mr."
+    MERGE_STRATEGY="mr"
+  fi
+fi
 
 block_existing_pr() {
   reason="$1"
